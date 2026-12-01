@@ -1,0 +1,12 @@
+{
+  "company": "example",
+  "gitlabHost": "gitlab.example.com",
+  "gitlabBase": "http://gitlab.example.com",
+  "companyEmailDomain": "example.com",
+  "defaultBranch": "main",
+  "cloneRoot": "",
+  "cloneProtocol": "ssh",
+  "pullArgs": [ "pull", "--rebase", "--autostash" ],
+  "editor": "code",
+  "notes": "gitlabBase 留空就按 https://gitlabHost 拼；GitLab 只开 http 或带端口时填完整地址；companyEmailDomain 用于防误推：该域名的邮箱禁止推 GitHub"
+}
