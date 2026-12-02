@@ -155,7 +155,7 @@ function Get-RepoState {
 $script:ErrorHints = @(
     @{ P = 'non-fast-forward|fetch first|rejected'; H = '远端有别人新推的提交，先点【拉取】，再点【推送】。' },
     @{ P = 'CONFLICT \(|Automatic merge failed'; H = '有文件冲突，需要手动改完再提交。点【冲突文件】看是哪几个。' },
-    @{ P = 'Please commit your changes or stash them|would be overwritten'; H = '本地有没提交的改动挡路了，先【提交】或【暂存改动】。' },
+    @{ P = 'Please commit your changes or stash them|would be overwritten'; H = '本地有没提交的改动挡路了，先【提交】或【储藏改动】。' },
     @{ P = 'Permission denied \(publickey'; H = 'SSH 公钥没加到 GitLab，跑一次 install.ps1 把公钥粘进去。' },
     @{ P = 'Could not resolve hostname|Connection timed out|Connection refused'; H = '连不上服务器，检查网络 / VPN / 主机名。' },
     @{ P = 'not a git repository'; H = '这个文件夹不是 Git 仓库，换个目录。' },
@@ -337,10 +337,10 @@ $script:LoadingUi = $false
 
 $form = New-Object System.Windows.Forms.Form
 $form.Text = $script:AppName
-$form.Size = New-Object System.Drawing.Size(960, 680)
-$form.MinimumSize = New-Object System.Drawing.Size(840, 580)
-$form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
+$form.ClientSize = New-Object System.Drawing.Size(1000, 680)
+$form.MinimumSize = New-Object System.Drawing.Size(920, 640)
+$form.StartPosition = 'CenterScreen'
 $form.BackColor = [System.Drawing.Color]::FromArgb(246, 247, 249)
 
 # 兜底：任何没被捕获的界面异常都打到日志区，别让按钮点了没反应
@@ -362,147 +362,246 @@ $cWarn = [System.Drawing.Color]::FromArgb(235, 203, 139)
 $cInfo = [System.Drawing.Color]::FromArgb(136, 192, 208)
 $cText = [System.Drawing.Color]::FromArgb(216, 222, 233)
 
-# ---------- 仓库行 ----------
+# 简约中性色板：白卡片 + 细边框 + 单一强调色
+$cCard    = [System.Drawing.Color]::White
+$cBorder  = [System.Drawing.Color]::FromArgb(226, 229, 235)
+$cMuted   = [System.Drawing.Color]::FromArgb(107, 114, 128)
+$cInk     = [System.Drawing.Color]::FromArgb(31, 41, 55)
+$cAccent  = [System.Drawing.Color]::FromArgb(37, 99, 235)
+$cAccentD = [System.Drawing.Color]::FromArgb(29, 78, 216)
+$cHover   = [System.Drawing.Color]::FromArgb(243, 244, 246)
+$cPress   = [System.Drawing.Color]::FromArgb(229, 231, 235)
+
+function New-Card {
+    param([int]$X, [int]$Y, [int]$W, [int]$H, [string]$Anchor = 'Top,Left,Right')
+    $p = New-Object System.Windows.Forms.Panel
+    $p.Location = New-Object System.Drawing.Point($X, $Y)
+    $p.Size = New-Object System.Drawing.Size($W, $H)
+    $p.BackColor = $cCard
+    $p.Anchor = $Anchor
+    $p.Add_Paint({
+        param($s, $e)
+        $pen = New-Object System.Drawing.Pen($cBorder, 1)
+        $e.Graphics.DrawRectangle($pen, 0, 0, $s.Width - 1, $s.Height - 1)
+        $pen.Dispose()
+    })
+    $form.Controls.Add($p)
+    return $p
+}
+
+function Set-FlatButton {
+    param($Button, [string]$Kind = 'Secondary')
+    $Button.FlatStyle = 'Flat'
+    $Button.UseVisualStyleBackColor = $false
+    $Button.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $Button.FlatAppearance.BorderSize = 1
+    if ($Kind -eq 'Primary') {
+        $Button.BackColor = $cAccent
+        $Button.ForeColor = [System.Drawing.Color]::White
+        $Button.FlatAppearance.BorderColor = $cAccent
+        $Button.FlatAppearance.MouseOverBackColor = $cAccentD
+        $Button.FlatAppearance.MouseDownBackColor = $cAccentD
+    } elseif ($Kind -eq 'Outline') {
+        $Button.BackColor = $cCard
+        $Button.ForeColor = $cAccent
+        $Button.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(191, 213, 254)
+        $Button.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(239, 246, 255)
+        $Button.FlatAppearance.MouseDownBackColor = [System.Drawing.Color]::FromArgb(219, 234, 254)
+    } else {
+        $Button.BackColor = $cCard
+        $Button.ForeColor = $cInk
+        $Button.FlatAppearance.BorderColor = $cBorder
+        $Button.FlatAppearance.MouseOverBackColor = $cHover
+        $Button.FlatAppearance.MouseDownBackColor = $cPress
+    }
+}
+
+$pad = 16
+$cardW = $form.ClientSize.Width - ($pad * 2)
+
+# ---------- 仓库 / 分支 ----------
+$cardRepo = New-Card $pad 16 $cardW 100
+
 $lblRepo = New-Object System.Windows.Forms.Label
 $lblRepo.Text = '仓库'
-$lblRepo.Location = New-Object System.Drawing.Point(12, 16)
-$lblRepo.Size = New-Object System.Drawing.Size(36, 22)
-$form.Controls.Add($lblRepo)
-
-$cmbRepo = New-Object System.Windows.Forms.ComboBox
-$cmbRepo.Location = New-Object System.Drawing.Point(50, 13)
-$cmbRepo.Size = New-Object System.Drawing.Size(640, 26)
-$cmbRepo.Anchor = 'Top,Left,Right'
-$cmbRepo.DropDownStyle = 'DropDown'
-$form.Controls.Add($cmbRepo)
-
-$btnBrowse = New-Object System.Windows.Forms.Button
-$btnBrowse.Text = '浏览…'
-$btnBrowse.Location = New-Object System.Drawing.Point(700, 12)
-$btnBrowse.Size = New-Object System.Drawing.Size(80, 28)
-$btnBrowse.Anchor = 'Top,Right'
-$form.Controls.Add($btnBrowse)
+$lblRepo.Location = New-Object System.Drawing.Point(16, 17)
+$lblRepo.Size = New-Object System.Drawing.Size(40, 20)
+$lblRepo.ForeColor = $cMuted
+$cardRepo.Controls.Add($lblRepo)
 
 $btnOpenDir = New-Object System.Windows.Forms.Button
 $btnOpenDir.Text = '打开目录'
-$btnOpenDir.Location = New-Object System.Drawing.Point(788, 12)
-$btnOpenDir.Size = New-Object System.Drawing.Size(100, 28)
+$btnOpenDir.Size = New-Object System.Drawing.Size(94, 30)
+$btnOpenDir.Location = New-Object System.Drawing.Point(($cardW - 16 - 94), 12)
 $btnOpenDir.Anchor = 'Top,Right'
-$form.Controls.Add($btnOpenDir)
+Set-FlatButton $btnOpenDir
+$cardRepo.Controls.Add($btnOpenDir)
 
-# ---------- 分支行 ----------
+$btnBrowse = New-Object System.Windows.Forms.Button
+$btnBrowse.Text = '浏览…'
+$btnBrowse.Size = New-Object System.Drawing.Size(84, 30)
+$btnBrowse.Location = New-Object System.Drawing.Point((($cardW - 16 - 94) - 8 - 84), 12)
+$btnBrowse.Anchor = 'Top,Right'
+Set-FlatButton $btnBrowse
+$cardRepo.Controls.Add($btnBrowse)
+
+$cmbRepo = New-Object System.Windows.Forms.ComboBox
+$cmbRepo.Location = New-Object System.Drawing.Point(64, 14)
+$cmbRepo.Size = New-Object System.Drawing.Size((($cardW - 16 - 94) - 8 - 84 - 64 - 12), 26)
+$cmbRepo.Anchor = 'Top,Left,Right'
+$cmbRepo.DropDownStyle = 'DropDown'
+$cardRepo.Controls.Add($cmbRepo)
+
 $lblBranch = New-Object System.Windows.Forms.Label
 $lblBranch.Text = '分支'
-$lblBranch.Location = New-Object System.Drawing.Point(12, 50)
-$lblBranch.Size = New-Object System.Drawing.Size(36, 22)
-$form.Controls.Add($lblBranch)
+$lblBranch.Location = New-Object System.Drawing.Point(16, 59)
+$lblBranch.Size = New-Object System.Drawing.Size(40, 20)
+$lblBranch.ForeColor = $cMuted
+$cardRepo.Controls.Add($lblBranch)
 
 $cmbBranch = New-Object System.Windows.Forms.ComboBox
-$cmbBranch.Location = New-Object System.Drawing.Point(50, 47)
-$cmbBranch.Size = New-Object System.Drawing.Size(260, 26)
+$cmbBranch.Location = New-Object System.Drawing.Point(64, 56)
+$cmbBranch.Size = New-Object System.Drawing.Size(240, 26)
 $cmbBranch.DropDownStyle = 'DropDownList'
-$form.Controls.Add($cmbBranch)
+$cardRepo.Controls.Add($cmbBranch)
+
+$btnHook = New-Object System.Windows.Forms.Button
+$btnHook.Text = '防误推钩子'
+$btnHook.Size = New-Object System.Drawing.Size(96, 28)
+$btnHook.Location = New-Object System.Drawing.Point(($cardW - 16 - 96), 55)
+$btnHook.Anchor = 'Top,Right'
+Set-FlatButton $btnHook
+$cardRepo.Controls.Add($btnHook)
+
+$btnSettings = New-Object System.Windows.Forms.Button
+$btnSettings.Text = '编辑配置'
+$btnSettings.Size = New-Object System.Drawing.Size(84, 28)
+$btnSettings.Location = New-Object System.Drawing.Point((($cardW - 16 - 96) - 8 - 84), 55)
+$btnSettings.Anchor = 'Top,Right'
+Set-FlatButton $btnSettings
+$cardRepo.Controls.Add($btnSettings)
 
 $lblState = New-Object System.Windows.Forms.Label
 $lblState.Text = '未选择仓库'
-$lblState.Location = New-Object System.Drawing.Point(322, 50)
-$lblState.Size = New-Object System.Drawing.Size(566, 22)
+$lblState.Location = New-Object System.Drawing.Point(316, 59)
+$lblState.Size = New-Object System.Drawing.Size((($cardW - 16 - 96) - 8 - 84 - 316 - 12), 20)
 $lblState.Anchor = 'Top,Left,Right'
-$lblState.ForeColor = [System.Drawing.Color]::FromArgb(76, 86, 106)
-$form.Controls.Add($lblState)
+$lblState.AutoEllipsis = $true
+$lblState.ForeColor = $cMuted
+$cardRepo.Controls.Add($lblState)
 
 # ---------- 操作区 ----------
-$grp = New-Object System.Windows.Forms.GroupBox
-$grp.Text = ' 操作 '
-$grp.Location = New-Object System.Drawing.Point(12, 82)
-$grp.Size = New-Object System.Drawing.Size(916, 142)
-$grp.Anchor = 'Top,Left,Right'
-$form.Controls.Add($grp)
+$cardOps = New-Card $pad 128 $cardW 218
 
 $lblMsg = New-Object System.Windows.Forms.Label
 $lblMsg.Text = '提交说明'
-$lblMsg.Location = New-Object System.Drawing.Point(12, 28)
-$lblMsg.Size = New-Object System.Drawing.Size(62, 22)
-$grp.Controls.Add($lblMsg)
+$lblMsg.Location = New-Object System.Drawing.Point(16, 14)
+$lblMsg.Size = New-Object System.Drawing.Size(70, 20)
+$lblMsg.ForeColor = $cMuted
+$cardOps.Controls.Add($lblMsg)
 
 $txtMsg = New-Object System.Windows.Forms.TextBox
-$txtMsg.Location = New-Object System.Drawing.Point(76, 25)
-$txtMsg.Size = New-Object System.Drawing.Size(600, 26)
+$txtMsg.Location = New-Object System.Drawing.Point(16, 40)
+$txtMsg.Size = New-Object System.Drawing.Size(($cardW - 32), 28)
 $txtMsg.Anchor = 'Top,Left,Right'
-$grp.Controls.Add($txtMsg)
+$txtMsg.BorderStyle = 'FixedSingle'
+$txtMsg.ForeColor = $cInk
+$cardOps.Controls.Add($txtMsg)
 
-$btnCommit = New-Object System.Windows.Forms.Button
-$btnCommit.Text = '提交'
-$btnCommit.Location = New-Object System.Drawing.Point(684, 24)
-$btnCommit.Size = New-Object System.Drawing.Size(86, 28)
-$btnCommit.Anchor = 'Top,Right'
-$grp.Controls.Add($btnCommit)
-
-$btnCommitPush = New-Object System.Windows.Forms.Button
-$btnCommitPush.Text = '提交并推送'
-$btnCommitPush.Location = New-Object System.Drawing.Point(776, 24)
-$btnCommitPush.Size = New-Object System.Drawing.Size(126, 28)
-$btnCommitPush.Anchor = 'Top,Right'
-$grp.Controls.Add($btnCommitPush)
+# 按常用命令分组：3 排 × 7 列，等宽等距
+$grid = New-Object System.Windows.Forms.TableLayoutPanel
+$grid.Location = New-Object System.Drawing.Point(12, 80)
+$grid.Size = New-Object System.Drawing.Size(($cardW - 24), 126)
+$grid.Anchor = 'Top,Left,Right'
+$grid.BackColor = $cCard
+$grid.ColumnCount = 7
+$grid.RowCount = 3
+$grid.ColumnStyles.Clear()
+$grid.RowStyles.Clear()
+for ($i = 0; $i -lt 7; $i++) {
+    [void]$grid.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, (100 / 7))))
+}
+for ($i = 0; $i -lt 3; $i++) {
+    [void]$grid.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent, (100 / 3))))
+}
+$cardOps.Controls.Add($grid)
 
 function New-ActionButton {
-    param([string]$Text, [int]$X, [int]$Y, [int]$W = 90)
+    param([string]$Text, [int]$Col, [int]$Row, [string]$Kind = 'Secondary')
     $b = New-Object System.Windows.Forms.Button
     $b.Text = $Text
-    $b.Location = New-Object System.Drawing.Point($X, $Y)
-    $b.Size = New-Object System.Drawing.Size($W, 28)
-    $b.BackColor = [System.Drawing.Color]::White
-    $b.FlatStyle = 'System'
-    $grp.Controls.Add($b)
+    $b.Dock = 'Fill'
+    $b.Margin = New-Object System.Windows.Forms.Padding(3)
+    Set-FlatButton $b $Kind
+    [void]$grid.Controls.Add($b, $Col, $Row)
     return $b
 }
 
-# 第二排：以网络为主
-$btnPull    = New-ActionButton '拉取'     12  62
-$btnPush    = New-ActionButton '推送'     108 62
-$btnRefresh = New-ActionButton '刷新状态' 204 62
-$btnLog     = New-ActionButton '查看日志' 300 62
-$btnUndo    = New-ActionButton '撤销提交' 396 62 100
-$btnDiscard = New-ActionButton '丢弃改动' 502 62 100
-$btnClone   = New-ActionButton '克隆公司仓库' 608 62 118
-$btnClone.BackColor = [System.Drawing.Color]::FromArgb(224, 236, 254)
-$btnClone.FlatStyle = 'Flat'
-$btnClone.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(129, 161, 193)
-$btnPushTo  = New-ActionButton '推送到…' 734 62 100
+# 第一排：仓库 / 远程同步（init、clone、fetch、pull、push、status）
+$btnInit    = New-ActionButton '初始化仓库' 0 0
+$btnClone   = New-ActionButton '克隆仓库'   1 0 'Outline'
+$btnFetch   = New-ActionButton '获取更新'   2 0
+$btnPull    = New-ActionButton '拉取'       3 0
+$btnPush    = New-ActionButton '推送'       4 0
+$btnPushTo  = New-ActionButton '推送到…'    5 0
+$btnRefresh = New-ActionButton '刷新状态'   6 0
 
-# 第三排：分支与辅助
-$btnNewBranch = New-ActionButton '新建分支' 12  100
-$btnMerge     = New-ActionButton '合并分支' 108 100
-$btnTag       = New-ActionButton '打标签'   204 100
-$btnStash     = New-ActionButton '暂存改动' 300 100
-$btnStashPop  = New-ActionButton '恢复暂存' 396 100
-$btnConflict  = New-ActionButton '冲突文件' 502 100
-$btnSettings  = New-ActionButton '编辑配置' 598 100
-$btnHook      = New-ActionButton '防误推钩子' 700 100 104
+# 第二排：暂存 / 提交 / 历史 / 回退
+$btnAddAll    = New-ActionButton '全部暂存' 0 1
+$btnUnstage   = New-ActionButton '取消暂存' 1 1
+$btnCommit    = New-ActionButton '提交'     2 1
+$btnCommitPush = New-ActionButton '提交并推送' 3 1 'Primary'
+$btnLog       = New-ActionButton '查看日志' 4 1
+$btnUndo      = New-ActionButton '撤销提交' 5 1
+$btnDiscard   = New-ActionButton '撤销修改' 6 1
+
+# 第三排：分支 / 储藏 / 冲突
+$btnNewBranch = New-ActionButton '新建分支' 0 2
+$btnMerge     = New-ActionButton '合并分支' 1 2
+$btnDeleteBranch = New-ActionButton '删除分支' 2 2
+$btnTag       = New-ActionButton '打标签'   3 2
+$btnStash     = New-ActionButton '储藏改动' 4 2
+$btnStashPop  = New-ActionButton '恢复储藏' 5 2
+$btnConflict  = New-ActionButton '冲突文件' 6 2
 
 # ---------- 输出区 ----------
+$cardOutTop = 128 + 218 + 12
+$cardOutH = $form.ClientSize.Height - $cardOutTop - 36
+$cardOut = New-Card $pad $cardOutTop $cardW $cardOutH 'Top,Bottom,Left,Right'
+$cardOut.Padding = New-Object System.Windows.Forms.Padding(10, 34, 10, 10)
+
+$lblOut = New-Object System.Windows.Forms.Label
+$lblOut.Text = '输出'
+$lblOut.Location = New-Object System.Drawing.Point(12, 10)
+$lblOut.Size = New-Object System.Drawing.Size(60, 20)
+$lblOut.ForeColor = $cMuted
+$cardOut.Controls.Add($lblOut)
+
 $rtb = New-Object System.Windows.Forms.RichTextBox
-$rtb.Location = New-Object System.Drawing.Point(12, 232)
-$rtb.Size = New-Object System.Drawing.Size(916, 380)
-$rtb.Anchor = 'Top,Bottom,Left,Right'
+$rtb.Dock = 'Fill'
 $rtb.ReadOnly = $true
 $rtb.BackColor = [System.Drawing.Color]::FromArgb(46, 52, 64)
 $rtb.ForeColor = $cText
 $rtb.Font = $fontMono
-$rtb.BorderStyle = 'FixedSingle'
+$rtb.BorderStyle = 'None'
 $rtb.WordWrap = $false
 $rtb.ScrollBars = 'Both'
 $rtb.HideSelection = $false
-$form.Controls.Add($rtb)
+$cardOut.Controls.Add($rtb)
 
 # ---------- 状态栏 ----------
 $statusStrip = New-Object System.Windows.Forms.StatusStrip
+$statusStrip.BackColor = $form.BackColor
+$statusStrip.SizingGrip = $false
+$statusStrip.Padding = New-Object System.Windows.Forms.Padding(10, 0, 10, 0)
 $lblStatus = New-Object System.Windows.Forms.ToolStripStatusLabel
 $lblStatus.Text = '就绪'
 $lblStatus.Spring = $true
 $lblStatus.TextAlign = 'MiddleLeft'
+$lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
 $lblHint = New-Object System.Windows.Forms.ToolStripStatusLabel
 $lblHint.Text = ''
+$lblHint.ForeColor = $cMuted
 [void]$statusStrip.Items.Add($lblStatus)
 [void]$statusStrip.Items.Add($lblHint)
 $form.Controls.Add($statusStrip)
@@ -926,20 +1025,20 @@ function Do-Discard {
 function Do-Stash {
     if (-not $script:Repo) { Show-Err '先选个仓库'; return }
     $st = Get-RepoState $script:Repo
-    if (-not $st -or $st.Changed -eq 0) { Show-Info '没有改动要暂存'; return }
+    if (-not $st -or $st.Changed -eq 0) { Show-Info '没有改动要储藏'; return }
     $stamp = Get-Date -Format 'MM-dd HH:mm'
-    Write-Banner '暂存改动'
-    Start-Git -Label '暂存' -Arguments @('stash', 'push', '-u', '-m', ('面板暂存 ' + $stamp)) -OnDone $script:RefreshAfter | Out-Null
+    Write-Banner '储藏改动'
+    Start-Git -Label '储藏' -Arguments @('stash', 'push', '-u', '-m', ('面板储藏 ' + $stamp)) -OnDone $script:RefreshAfter | Out-Null
 }
 
 function Do-StashPop {
     if (-not $script:Repo) { Show-Err '先选个仓库'; return }
     $list = Invoke-GitSync $script:Repo @('stash', 'list')
     if ($list.Code -ne 0 -or [string]::IsNullOrWhiteSpace($list.Output)) {
-        Show-Info '没有暂存的改动'; return
+        Show-Info '没有储藏的改动'; return
     }
-    Write-Banner '恢复暂存'
-    Start-Git -Label '恢复暂存' -Arguments @('stash', 'pop') -OnDone $script:RefreshAfter | Out-Null
+    Write-Banner '恢复储藏'
+    Start-Git -Label '恢复储藏' -Arguments @('stash', 'pop') -OnDone $script:RefreshAfter | Out-Null
 }
 
 function Do-Conflict {
@@ -989,6 +1088,48 @@ function Do-Refresh {
     Write-Banner '刷新'
     Write-Log ('分支 ' + $st.Branch + '  改动 ' + $st.Changed + ' 个') '#88C0D0'
     Set-Status '已刷新'
+}
+
+function Do-Init {
+    $path = $script:Repo
+    if ([string]::IsNullOrWhiteSpace($path)) { $path = $cmbRepo.Text.Trim() }
+    if ([string]::IsNullOrWhiteSpace($path) -or -not (Test-Path -LiteralPath $path)) {
+        Show-Err '先在仓库框里填一个已存在的文件夹'
+        return
+    }
+    if (Test-IsRepo $path) { Show-Info ('这里已经是 Git 仓库：' + $path); return }
+    Write-Banner '初始化仓库'
+    $r = Invoke-GitSync $path @('init')
+    Write-Log $r.Output.TrimEnd()
+    if ($r.Code -ne 0) { Set-Status '初始化失败' $true; return }
+    Set-Repo $path
+}
+
+function Do-AddAll {
+    if (-not $script:Repo) { Show-Err '先选个仓库'; return }
+    Write-Banner '暂存全部'
+    Start-Git -Label '暂存全部' -Arguments @('add', '-A') -OnDone $script:RefreshAfter | Out-Null
+}
+
+function Do-Unstage {
+    if (-not $script:Repo) { Show-Err '先选个仓库'; return }
+    Write-Banner '取消暂存'
+    Start-Git -Label '取消暂存' -Arguments @('reset', 'HEAD', '--', '.') -OnDone $script:RefreshAfter | Out-Null
+}
+
+function Do-Fetch {
+    if (-not $script:Repo) { Show-Err '先选个仓库'; return }
+    Write-Banner '获取远程更新'
+    Start-Git -Label '获取更新' -Arguments @('fetch', 'origin') -OnDone $script:RefreshAfter | Out-Null
+}
+
+function Do-DeleteBranch {
+    if (-not $script:Repo) { Show-Err '先选个仓库'; return }
+    $target = Show-BranchPicker -Prompt '选择要删除的本地分支' -Exclude $cmbBranch.Text
+    if (-not $target) { return }
+    if (-not (Confirm-Action ("删除本地分支 " + $target + "？未合并的提交会被 git 拦下。"))) { return }
+    Write-Banner ('删除分支 ' + $target)
+    Start-Git -Label '删除分支' -Arguments @('branch', '-d', $target) -OnDone $script:RefreshAfter | Out-Null
 }
 
 # ==================================================================
@@ -1705,6 +1846,11 @@ $btnStashPop.Add_Click({ Do-StashPop })
 $btnConflict.Add_Click({ Do-Conflict })
 $btnLog.Add_Click({ Do-Log })
 $btnRefresh.Add_Click({ Do-Refresh })
+$btnInit.Add_Click({ Do-Init })
+$btnFetch.Add_Click({ Do-Fetch })
+$btnAddAll.Add_Click({ Do-AddAll })
+$btnUnstage.Add_Click({ Do-Unstage })
+$btnDeleteBranch.Add_Click({ Do-DeleteBranch })
 $btnClone.Add_Click({
     try { Do-Clone }
     catch {
